@@ -47,7 +47,7 @@ Copy an article's `id` from the feed into the next command.
 ```sh
 id='paste-article-id-here'
 curl -i -X POST "$base/news/$id/favorite" -H "$auth"
-curl -sS "$base/news/favorite" -H "$auth"
+curl -sS "$base/news/favorites" -H "$auth"
 curl -i -X DELETE "$base/news/$id/favorite" -H "$auth"
 ```
 
@@ -61,7 +61,7 @@ Send JSON bodies. All routes except registration and login require the bearer to
 | POST | `/login` | 200 with a signed JWT in `token` |
 | GET / PUT | `/preferences` | Read or replace the categories array, initially `["general"]` |
 | GET | `/news` | Newest first, deduplicated by URL. Optional `q` searches feed titles and descriptions. |
-| GET | `/news/read`, `/news/favorite` | Articles marked by this reader |
+| GET | `/news/read`, `/news/favorites` | Articles marked by this reader |
 | POST / DELETE | `/news/:id/read`, `/news/:id/favorite` | Add or remove a mark. Repeating the operation is safe. Success returns 204 with no body. |
 
 Choose one to seven categories from business, entertainment, general, health, science, sports and technology. Each uncached category costs one provider request. Readers share a 15-minute in-memory cache per category. Restarting clears the cache. Saved lists remain available offline. Article metadata is retained locally without automatic pruning.

@@ -81,7 +81,8 @@ export function createApp({ db, secret, apiKey, request, now }) {
   });
 
   for (const kind of ['read', 'favorite']) {
-    app.get('/news/' + kind, (req, res) => {
+    const listPath = kind === 'favorite' ? '/news/favorites' : '/news/read';
+    app.get(listPath, (req, res) => {
       const rows = db.prepare(`
         SELECT data FROM marks JOIN articles ON articles.id = marks.article_id
         WHERE user_id = ? AND kind = ? ORDER BY marks.rowid DESC

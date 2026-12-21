@@ -111,13 +111,13 @@ test('read and favorite lists are private and idempotent across shared feeds', a
   assert.equal(count, 1);
   const id = first.articles[0].id;
   await call('/news/missing/read', 404, { token, method: 'POST' });
-  for (const kind of ['read', 'favorite']) {
+  for (const [kind, listPath] of [['read', '/news/read'], ['favorite', '/news/favorites']]) {
     const path = '/news/' + id + '/' + kind;
     for (let i = 0; i < 2; i++) await call(path, 204, { token, method: 'POST' });
-    assert.deepEqual(await call('/news/' + kind, 200, { token }), first);
-    assert.deepEqual(await call('/news/' + kind, 200, { token: other }), { articles: [] });
+    assert.deepEqual(await call(listPath, 200, { token }), first);
+    assert.deepEqual(await call(listPath, 200, { token: other }), { articles: [] });
     await call(path, 204, { token, method: 'DELETE' });
-    assert.deepEqual(await call('/news/' + kind, 200, { token }), { articles: [] });
+    assert.deepEqual(await call(listPath, 200, { token }), { articles: [] });
   }
 });
 
