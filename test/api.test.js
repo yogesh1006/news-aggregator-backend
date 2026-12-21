@@ -43,7 +43,7 @@ test('registration hashes passwords, normalizes emails and rejects duplicates', 
   await call('/register', 409, { ...post, body: { ...account, email: 'reader@example.com' } });
   await call('/login', 401, { ...post, body: { ...account, password: 'incorrect' } });
   const { token } = await call('/login', 200, post);
-  assert.deepEqual(await call('/preferences', 200, { token }), { categories: ['general'] });
+  assert.deepEqual(await call('/preferences', 200, { token }), { categories: ['general'], country: 'us', language: null });
 });
 
 test('invalid credentials and malformed JSON return client errors', async t => {
@@ -93,6 +93,9 @@ test('feed merges categories, filters bad links, searches and refreshes after 15
   await call('/preferences', 200, { token, method: 'PUT', body: { categories: ['science', 'sports'] } });
   assert.equal((await call('/news', 200, { token })).articles.length, 3);
   assert.equal((await call('/news?q=SPACE', 200, { token })).articles.length, 1);
+  assert.equal((await call('/news/search/SPACE', 200, { token })).articles.length, 1);
+  await call('/news/search/%20', 400, { token });
+  await call('/news/search/space', 401);
   await call('/news?q=', 400, { token });
   assert.deepEqual(calls, ['science', 'sports']);
   time += 900000;
@@ -143,4 +146,41 @@ test('provider failures are sanitized and never cached', async t => {
   for (const status of [503, 502, 502, 504, 200]) {
     assert.ok(!JSON.stringify(await call('/news', status, { token })).includes('private'));
   }
+});
+
+test('country and language preferences select sources and isolate cached headlines', async t => {
+  const calls = [];
+  const { call, seed } = await setup(t, { request: async url => {
+    calls.push(url);
+    if (url.pathname.endsWith('/sources')) {
+      return Response.json({ status: 'ok', sources: [{ id: 'french-news' }] });
+    }
+    return Response.json({ status: 'ok', articles: [article] });
+  } });
+  const token = seed();
+  const other = seed(2);
+  const filters = { categories: ['general'], country: 'fr', language: 'fr' };
+  await call('/preferences', 400, { token, method: 'PUT', body: { ...filters, language: 'invalid' } });
+  await call('/preferences', 200, { token, method: 'PUT', body: filters });
+  assert.deepEqual(await call('/preferences', 200, { token }), filters);
+  await call('/news', 200, { token: other });
+  await call('/news', 200, { token });
+  await call('/news/search/space', 200, { token });
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].searchParams.get('country'), 'us');
+  assert.deepEqual(Object.fromEntries(calls[1].searchParams), { category: 'general', country: 'fr', language: 'fr' });
+  assert.deepEqual(Object.fromEntries(calls[2].searchParams), { sources: 'french-news' });
+});
+
+test('SQLite rejects orphaned and incomplete article marks', t => {
+  const db = openDatabase(':memory:');
+  t.after(() => db.close());
+  db.exec("INSERT INTO users(id, email, password_hash) VALUES (1, 'reader@example.com', 'unused')");
+  db.exec("INSERT INTO articles VALUES ('article', '{}')");
+  const insert = db.prepare('INSERT INTO marks VALUES (?, ?, ?)');
+  assert.throws(() => insert.run(2, 'article', 'read'), /FOREIGN KEY/);
+  assert.throws(() => insert.run(1, 'unknown', 'read'), /FOREIGN KEY/);
+  assert.throws(() => insert.run(1, 'article', null), /NOT NULL/);
+  assert.throws(() => insert.run(null, 'article', 'read'), /NOT NULL/);
+  assert.throws(() => insert.run(1, null, 'read'), /NOT NULL/);
 });

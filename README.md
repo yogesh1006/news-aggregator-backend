@@ -1,6 +1,6 @@
 # Personalized News API
 
-A local Node.js and Express API for US headlines from [NewsAPI](https://newsapi.org/docs/endpoints/top-headlines). Each reader chooses categories and keeps private read and favorite lists. SQLite stores accounts, preferences, article metadata and lists in `news.sqlite` across restarts.
+A local Node.js and Express API for personalized headlines from [NewsAPI](https://newsapi.org/docs/endpoints/top-headlines). Each reader chooses categories and keeps private read and favorite lists. SQLite stores accounts, preferences, article metadata and lists in `news.sqlite` across restarts.
 
 ## 1. Set up the project
 
@@ -23,7 +23,7 @@ Tests use temporary localhost ports, in-memory SQLite and simulated NewsAPI resp
 5. Open `.env` in the project folder. Paste the key after `NEWS_API_KEY=` and save. Leave the generated `JWT_SECRET` in place.
 6. Run `npm start`. Restart it after editing the file. The default address is `http://127.0.0.1:3000`.
 
-Keep both secrets private. Git ignores `.env` and the SQLite files. The server sends the provider key in the X-Api-Key header. Only the live feed requires this key.
+Keep both secrets private. Git ignores `.env` and the SQLite files. The server sends the provider key in the X-Api-Key header. Only the live feed requires this key. Set `HOST=0.0.0.0` to listen on all interfaces in a container.
 
 ## 3. Try a reader session
 
@@ -61,9 +61,10 @@ Send JSON bodies. All routes except registration and login require the bearer to
 | POST | `/login` | 200 with a signed JWT in `token` |
 | GET / PUT | `/preferences` | Read or replace the categories array, initially `["general"]` |
 | GET | `/news` | Newest first, deduplicated by URL. Optional `q` searches feed titles and descriptions. |
+| GET | `/news/search/:keyword` | Search your personalized feed by title or description. |
 | GET | `/news/read`, `/news/favorites` | Articles marked by this reader |
 | POST / DELETE | `/news/:id/read`, `/news/:id/favorite` | Add or remove a mark. Repeating the operation is safe. Success returns 204 with no body. |
 
-Choose one to seven categories from business, entertainment, general, health, science, sports and technology. Each uncached category costs one provider request. Readers share a 15-minute in-memory cache per category. Restarting clears the cache. Saved lists remain available offline. Article metadata is retained locally without automatic pruning.
+Choose one to seven categories from business, entertainment, general, health, science, sports and technology. Preferences also accept optional `country` and `language` codes, which default to `us` and no language restriction. Use `null` to clear either filter. Omitted filters retain their saved values. A language or non-US country filter looks up matching [NewsAPI sources](https://newsapi.org/docs/endpoints/sources) before fetching their headlines. A filter combination with no matching sources returns an empty list. Readers share a 15-minute in-memory cache per category, country and language. Restarting clears the cache. Saved lists remain available offline. Article metadata is retained locally without automatic pruning.
 
 Errors include an `error` message. Check input for 400, log in again for 401, check the route or article ID for 404, and use a different email for 409. Repeated failed authentication attempts return 429. For 502 check the key and provider, for 503 check configuration or quota, and for 504 retry after a timeout.

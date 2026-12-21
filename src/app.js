@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { ApiError, createFeed } from './news.js';
 
 const preferences = z.strictObject({
+  country: z.enum('ae ar at au be bg br ca ch cn co cu cz de eg fr gb gr hk hu id ie il in it jp kr lt lv ma mx my ng nl no nz ph pl pt ro rs ru sa se sg si sk th tr tw ua us ve za'.split(' ')).nullable().optional(),
+  language: z.enum('ar de en es fr he it nl no pt ru sv ud zh'.split(' ')).nullable().optional(),
   categories: z.array(z.enum([
     'business', 'entertainment', 'general', 'health', 'science', 'sports', 'technology',
   ])).min(1).max(7).transform(values => [...new Set(values)]),
@@ -16,7 +18,8 @@ const credentials = z.strictObject({
   password: z.string().min(8).refine(value => Buffer.byteLength(value) <= 72,
     'Passwords may contain up to 72 bytes'),
 });
-const search = z.strictObject({ q: z.string().trim().min(1).max(100).optional() });
+const keyword = z.string().trim().min(1).max(100);
+const search = z.strictObject({ q: keyword.optional() });
 
 export function createApp({ db, secret, apiKey, request, now }) {
   if (!secret || secret.trim().length < 32) throw new Error('Set JWT_SECRET to at least 32 characters');
@@ -59,26 +62,31 @@ export function createApp({ db, secret, apiKey, request, now }) {
     } catch {
       throw new ApiError(401, 'Missing, invalid or expired token');
     }
-    req.user = db.prepare('SELECT id, categories FROM users WHERE id = ?').get(payload.sub);
+    req.user = db.prepare('SELECT id, categories, country, language FROM users WHERE id = ?').get(payload.sub);
     if (!req.user) throw new ApiError(401, 'Unknown user');
     next();
   });
 
   app.get('/preferences', (req, res) => {
-    res.json({ categories: JSON.parse(req.user.categories) });
+    const { categories, country, language } = req.user;
+    res.json({ categories: JSON.parse(categories), country, language });
   });
   app.put('/preferences', (req, res) => {
-    const { categories } = preferences.parse(req.body);
-    db.prepare('UPDATE users SET categories = ? WHERE id = ?')
-      .run(JSON.stringify(categories), req.user.id);
-    res.json({ categories });
+    const { categories, country = req.user.country, language = req.user.language } =
+      preferences.parse(req.body);
+    db.prepare('UPDATE users SET categories = ?, country = ?, language = ? WHERE id = ?')
+      .run(JSON.stringify(categories), country, language, req.user.id);
+    res.json({ categories, country, language });
   });
 
-  app.get('/news', async (req, res) => {
-    const { q } = search.parse(req.query);
-    const articles = await feed(JSON.parse(req.user.categories), q);
+  async function sendFeed(req, res, query) {
+    const { categories, country, language } = req.user;
+    const articles = await feed(JSON.parse(categories), { country, language }, query);
     res.json({ articles });
-  });
+  }
+
+  app.get('/news', (req, res) => sendFeed(req, res, search.parse(req.query).q));
+  app.get('/news/search/:keyword', (req, res) => sendFeed(req, res, keyword.parse(req.params.keyword)));
 
   for (const kind of ['read', 'favorite']) {
     const listPath = kind === 'favorite' ? '/news/favorites' : '/news/read';
